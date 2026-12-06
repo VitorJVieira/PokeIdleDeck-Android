@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PokeIdle Deck</string>
+    <string name="vazio">Nenhuma conta ligada.\nToque em ＋ para adicionar, ou segure o nome de uma conta para ligá-la.</string>
+    <string name="aviso_sem_perfis">O WebView deste aparelho é antigo e não separa os dados das contas: todas vão compartilhar o mesmo login. Atualize o \"Android System WebView\" (ou o Chrome) pela Play Store para usar várias contas.</string>
+    <string name="sobre">Versão Android do PokeIdle Deck: várias contas do pokeidle.io lado a lado, cada uma com o próprio perfil.\n\nToque no nome de uma conta para trocar; segure para renomear, silenciar, desligar, apagar os dados ou remover.\n\nProjeto de fã, não oficial.</string>
+</resources>

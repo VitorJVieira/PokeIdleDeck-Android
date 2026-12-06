@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item android:id="@+id/action_add" android:title="＋" app:showAsAction="always" />
+    <item android:id="@+id/action_ultra" android:title="⚡" android:checkable="true" app:showAsAction="always" />
+
+    <item android:id="@+id/action_layout" android:title="Contas na tela" app:showAsAction="never">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item android:id="@+id/layout_1" android:title="1 por tela" />
+                <item android:id="@+id/layout_2" android:title="2 por tela" />
+                <item android:id="@+id/layout_4" android:title="4 por tela (grade)" />
+            </group>
+        </menu>
+    </item>
+
+    <item android:id="@+id/action_zoom_in" android:title="Zoom +" app:showAsAction="never" />
+    <item android:id="@+id/action_zoom_out" android:title="Zoom −" app:showAsAction="never" />
+    <item android:id="@+id/action_zoom_reset" android:title="Zoom: 100%" app:showAsAction="never" />
+    <item android:id="@+id/action_reload_all" android:title="Recarregar todas" app:showAsAction="never" />
+    <item android:id="@+id/action_keepalive" android:title="Manter rodando em segundo plano" android:checkable="true" app:showAsAction="never" />
+    <item android:id="@+id/action_about" android:title="Sobre" app:showAsAction="never" />
+</menu>
