@@ -8,6 +8,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
+import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -25,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Space
 import android.widget.TextView
+import android.graphics.Typeface
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +50,10 @@ class MainActivity : AppCompatActivity() {
     private val webViews = LinkedHashMap<String, WebView>()
     private val frames = HashMap<String, FrameLayout>()
     private var currentId: String? = null
+
+    /** Janelas abertas pelo site (ex.: login com Google), por conta. */
+    private val popups = HashMap<String, MutableList<WebView>>()
+    private var popupOverlay: FrameLayout? = null
 
     private lateinit var chips: ChipGroup
     private lateinit var deck: LinearLayout
@@ -84,6 +91,7 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (closeTopPopupOrGoBack()) return
                 val wv = currentId?.let { webViews[it] }
                 // Voltar não fecha o deck: só minimiza, para as contas seguirem rodando.
                 if (wv != null && wv.canGoBack()) wv.goBack() else moveTaskToBack(true)
@@ -122,9 +130,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun profileName(acc: Account) = "conta_${acc.id}"
 
+    /** Cria um WebView já no perfil isolado da conta, com as configurações comuns. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun ensureWebView(acc: Account): WebView {
-        webViews[acc.id]?.let { return it }
+    private fun newWebView(acc: Account): WebView {
         val wv = WebView(this)
         // Tem que ser a primeira coisa feita com o WebView.
         if (multiProfile) WebViewCompat.setProfile(wv, profileName(acc))
@@ -137,13 +145,44 @@ class MainActivity : AppCompatActivity() {
             useWideViewPort = true
             builtInZoomControls = true
             displayZoomControls = false
-            setSupportMultipleWindows(false)
+            // O login com Google costuma abrir uma janela (window.open); sem isso ela nunca aparece.
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
             // Sem o marcador "wv", o login com Google/Discord não recusa o WebView.
             userAgentString = userAgentString
                 .replace("; wv", "")
                 .replace(Regex("Version/\\d+(\\.\\d+)* "), "")
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.webChromeClient = chromeClient(acc)
+        return wv
+    }
+
+    private fun chromeClient(acc: Account) = object : WebChromeClient() {
+        override fun onCreateWindow(
+            view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message
+        ): Boolean {
+            val popup = newWebView(acc)
+            popup.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                    val uri = request.url
+                    if (uri.scheme == "http" || uri.scheme == "https") return false
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    return true
+                }
+            }
+            showPopup(acc.id, popup)
+            (resultMsg.obj as WebView.WebViewTransport).webView = popup
+            resultMsg.sendToTarget()
+            return true
+        }
+
+        override fun onCloseWindow(window: WebView) = closePopup(acc.id, window)
+    }
+
+    private fun ensureWebView(acc: Account): WebView {
+        webViews[acc.id]?.let { return it }
+        val wv = newWebView(acc)
         if (docStartScript) WebViewCompat.addDocumentStartJavaScript(wv, Tweaks.DOC_START, setOf("*"))
 
         val id = acc.id
@@ -157,7 +196,6 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String?) = applyTweaks(id)
         }
-        wv.webChromeClient = WebChromeClient()
         wv.setBackgroundColor(Color.BLACK)
         wv.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_DOWN && currentId != id) focusAccount(id)
@@ -168,7 +206,68 @@ class MainActivity : AppCompatActivity() {
         return wv
     }
 
+    // ---------------------------------------------------------------- Janelas (pop-ups)
+
+    /** Mostra a janela por cima do deck, em tela cheia, com um botão para fechar. */
+    private fun showPopup(id: String, popup: WebView) {
+        popups.getOrPut(id) { mutableListOf() }.add(popup)
+        val overlay = popupOverlay ?: run {
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.WHITE)
+                isClickable = true
+            }
+            val bar = TextView(this).apply {
+                text = "✕  Fechar janela"
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.parseColor("#202020"))
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(16), 0)
+                setOnClickListener { topPopup()?.let { (pid, w) -> closePopup(pid, w) } }
+            }
+            root.addView(bar, LinearLayout.LayoutParams(MATCH, dp(44)))
+            val holder = FrameLayout(this)
+            root.addView(holder, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            findViewById<ViewGroup>(android.R.id.content).addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
+            holder.also { popupOverlay = it }
+        }
+        overlay.addView(popup, FrameLayout.LayoutParams(MATCH, MATCH))
+        popup.requestFocus()
+    }
+
+    private fun topPopup(): Pair<String, WebView>? {
+        val child = popupOverlay?.takeIf { it.childCount > 0 }?.getChildAt(popupOverlay!!.childCount - 1)
+            as? WebView ?: return null
+        val id = popups.entries.firstOrNull { child in it.value }?.key ?: return null
+        return id to child
+    }
+
+    private fun closePopup(id: String, popup: WebView) {
+        popups[id]?.remove(popup)
+        (popup.parent as? ViewGroup)?.removeView(popup)
+        popup.destroy()
+        val overlay = popupOverlay ?: return
+        if (overlay.childCount == 0) {
+            (overlay.parent?.parent as? ViewGroup)?.removeView(overlay.parent as View)
+            popupOverlay = null
+        }
+    }
+
+    private fun closePopupsOf(id: String) {
+        popups[id]?.toList()?.forEach { closePopup(id, it) }
+        popups.remove(id)
+    }
+
+    /** Voltar dentro da janela aberta, ou fechá-la. Devolve false se não há janela. */
+    private fun closeTopPopupOrGoBack(): Boolean {
+        val (id, w) = topPopup() ?: return false
+        if (w.canGoBack()) w.goBack() else closePopup(id, w)
+        return true
+    }
+
     private fun destroyWebView(id: String) {
+        closePopupsOf(id)
         val wv = webViews.remove(id) ?: return
         (wv.parent as? ViewGroup)?.removeView(wv)
         wv.stopLoading()
